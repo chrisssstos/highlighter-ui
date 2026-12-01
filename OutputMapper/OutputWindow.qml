@@ -7,7 +7,9 @@ import QtQuick.Window
 /// content stays rendered once). With no slice on a display, the window
 /// goes back to where and how it was, or, with parkWhenUnused, out of sight
 /// beside the screens (as Resolume shows no output then; the window still
-/// renders, for the editor's preview).
+/// renders, for the editor's preview). A window with a frame (the app's F, or
+/// its window mode) is the user's: left where it is, and `windowed` tells
+/// the MappedOutput to show the picture plain in it.
 QtObject {
     id: root
 
@@ -24,6 +26,9 @@ QtObject {
     //! the window has been put where it belongs once (the app may keep it
     //! hidden till then: shown first, it flashes in its old place)
     property bool placed: false
+    //! the window has a frame: not over the displays, so the slices aren't
+    //! drawn (MappedOutput.onOutputs) and the window is left alone
+    property bool windowed: false
 
     //! the displays enabled slices are on
     readonly property var used: {
@@ -44,7 +49,7 @@ QtObject {
     property string _placed: ""
 
     function place() {
-        if (!window) return
+        if (!window || windowed) return
         const want = enabled ? used : []
         const park = enabled && !want.length && parkWhenUnused && ready
         const key = JSON.stringify(want) + park
@@ -74,6 +79,22 @@ QtObject {
         }
         if (ready) placed = true
     }
+
+    //! a frame put on or taken off (the window is hidden and shown again
+    //! for it): back over the displays once it is borderless again
+    function checkFrame() {
+        const w = !!window && !(window.flags & Qt.FramelessWindowHint)
+        if (w === windowed) return
+        windowed = w
+        _placed = ""
+        Qt.callLater(place)
+    }
+    property Connections _frame: Connections {
+        target: root.window
+        function onVisibleChanged() { root.checkFrame() }
+        function onVisibilityChanged() { root.checkFrame() }
+    }
+    Component.onCompleted: checkFrame()
 
     onUsedChanged: Qt.callLater(place)
     onEnabledChanged: Qt.callLater(place)

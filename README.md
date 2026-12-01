@@ -188,6 +188,9 @@ slices, like Resolume's Advanced Output.
   rendered once). A slice's output can be None; while no slice is on a
   display, MappedOutput shows the source plain at `plainRect` (the app as it
   is unmapped) and the window goes back to how it was.
+  A window with a frame (the app's full-screen toggle) is left to the user: the source
+  shows plain in it (`onOutputs: !outputWindow.windowed`), and it goes back
+  over the displays once borderless again.
   A slice keeps its display by id, so an unplugged one comes back.
 - **Saving is the app's:** `OutputMap.toJson()` / `load(json)`, on `saveRequested`.
 
@@ -210,9 +213,10 @@ OutputMap {
     onSaveRequested: { save(toJson()); saved() }
 }
 // straight in the window, not inside anything that scales it: 1:1 on the displays
-MappedOutput { id: out; parent: Window.contentItem; anchors.fill: parent; source: content; map: mapping }
+MappedOutput { id: out; parent: Window.contentItem; anchors.fill: parent; source: content; map: mapping
+               onOutputs: !outWindow.windowed }
 DisplayOutputs { id: displays; item: out.parent }
-OutputWindow { window: out.Window.window; map: mapping; displays: displays }
+OutputWindow { id: outWindow; window: out.Window.window; map: mapping; displays: displays }
 MappingWindow { map: mapping; previewSource: out.thumbnail }
 ```
 
