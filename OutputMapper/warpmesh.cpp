@@ -6,60 +6,103 @@
 #include <QSGTextureProvider>
 #include <QSGDynamicTexture>
 #include <QQuickWindow>
+#include <QImage>
+
+#include <memory>
 
 namespace {
 
-// The mesh node. It keeps its source (the texture provider), not a texture:
-// each frame it takes the provider's texture as it is then (an Image's is
-// replaced, and freed, with each new picture), and asks a layer's
-// (ShaderEffectSource) to be brought up to date, unless told not to (a
-// second reader in a grab).
+// The mesh node. It keeps its source (the texture provider), not a texture,
+// and follows the provider's texture the moment it changes, on the render
+// thread: an Image's texture is replaced, and freed at the end of that
+// sync, with each new picture (the editor's preview, 30 times a second).
+// A material left on the freed one crashed the app: the renderer compares
+// the materials of meshes drawn together (QSGOpaqueTextureMaterial::compare
+// reads both textures), so one mesh taking the new texture read another's
+// freed one. With no texture (the provider gone, or not one yet) the
+// materials hold a blank of the node's own, never a null (compare reads it
+// too). A layer's (ShaderEffectSource) is also asked to be brought up to
+// date, unless told not to (a second reader in a grab).
 class WarpNode : public QSGGeometryNode
 {
 public:
-    WarpNode()
+    explicit WarpNode(QQuickWindow *window)
     {
         setFlag(UsePreprocess, true);
         setFlag(OwnsGeometry, true);
-        setMaterial(&m_material);
-        setOpaqueMaterial(&m_opaque);
+        QImage blank(1, 1, QImage::Format_RGBA8888_Premultiplied);
+        blank.fill(Qt::transparent);
+        m_blank.reset(window->createTextureFromImage(blank));
         for (QSGOpaqueTextureMaterial *m : std::initializer_list<QSGOpaqueTextureMaterial *>{ &m_material, &m_opaque }) {
+            m->setTexture(m_blank.get());
             m->setFiltering(QSGTexture::Linear);
             m->setHorizontalWrapMode(QSGTexture::ClampToEdge);
             m->setVerticalWrapMode(QSGTexture::ClampToEdge);
         }
+        setMaterial(&m_material);
+        setOpaqueMaterial(&m_opaque);
     }
 
-    QPointer<QSGTextureProvider> provider;
     bool refresh = true;
     int cells = -1; // the mesh's subdivisions (its triangles only change with them)
 
-    //! the provider's texture as it is now
-    QSGTexture *takeTexture()
+    //! the provider whose texture is drawn (render thread, as the node)
+    void setProvider(QSGTextureProvider *provider)
     {
-        QSGTexture *t = provider ? provider->texture() : nullptr;
+        if (provider == m_provider) return;
+        if (m_provider) QObject::disconnect(m_provider, nullptr, &m_watch, nullptr);
+        m_provider = provider;
+        if (provider) {
+            // direct: in the same sync as the new texture, before the old is freed
+            QObject::connect(provider, &QSGTextureProvider::textureChanged, &m_watch, [this] { follow(); },
+                             Qt::DirectConnection);
+            QObject::connect(provider, &QObject::destroyed, &m_watch, [this] { m_provider = nullptr; follow(); },
+                             Qt::DirectConnection);
+        }
+        follow();
+    }
+
+    //! the provider's texture as it is now, in both materials (the blank if none)
+    void follow()
+    {
+        QSGTexture *t = m_provider ? m_provider->texture() : nullptr;
         // a small Image's texture is a piece of a shared atlas: the mesh wants
         // the picture on its own (0..1 across it)
         if (t && t->isAtlasTexture()) t = t->removedFromAtlas();
-        if (t != m_material.texture()) {
-            m_material.setTexture(t);
-            m_opaque.setTexture(t);
+        if (!t) t = m_blank.get();
+        if (t == m_material.texture()) return;
+        m_material.setTexture(t);
+        m_opaque.setTexture(t);
+        // the renderer is told in preprocess: told now, it would compare
+        // with meshes not yet moved off the old texture
+        m_moved = true;
+    }
+
+    //! tells the renderer of a texture taken since the last time
+    void commit()
+    {
+        follow();
+        if (m_moved) {
+            m_moved = false;
             markDirty(DirtyMaterial);
         }
-        return t;
     }
 
     void preprocess() override
     {
-        QSGTexture *t = takeTexture();
-        if (refresh)
-            if (auto *d = qobject_cast<QSGDynamicTexture *>(t))
+        commit();
+        if (refresh && m_provider)
+            if (auto *d = qobject_cast<QSGDynamicTexture *>(m_material.texture()))
                 d->updateTexture();
     }
 
 private:
     QSGTextureMaterial m_material;
     QSGOpaqueTextureMaterial m_opaque;
+    std::unique_ptr<QSGTexture> m_blank;
+    QSGTextureProvider *m_provider = nullptr;
+    QObject m_watch; // the provider's signals' receiver, gone with the node
+    bool m_moved = false;
 };
 
 } // namespace
@@ -175,12 +218,11 @@ QSGNode *WarpMesh::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     }
 
     if (!node) {
-        node = new WarpNode;
+        node = new WarpNode(window());
         m_meshDirty = true;
     }
-    node->provider = provider;
+    node->setProvider(provider);
     node->refresh = m_refreshSource;
-    node->takeTexture(); // the texture now, for this frame's batching
 
     if (m_meshDirty) {
         m_meshDirty = false;
