@@ -12,6 +12,8 @@ Item {
     ParamCheck { id: ch; checked: state.on; onToggled: v => state.on = v }
     ParamButton { id: btn; checkable: true; checked: state.on; onToggled: v => state.on = v }
     ParamButton { id: freeBtn; checkable: true }
+    ParamIcon { id: volumeIcon; name: "volume" }
+    ParamIcon { id: muteIcon; name: "mute" }
     ParamGroup { id: g; title: "A"; open: state.open === "A"; onToggled: o => state.open = o ? "A" : "" }
     ParamGroup { id: free; title: "B"; open: false }
     ParamCode { id: code; text: "a\nb\nc" }
@@ -48,6 +50,7 @@ Item {
                  + " through points=" + (Math.abs(PM.curveAt(ease, 0.2, true) - 0.1) < 1e-9)
                  + " no overshoot=" + within + " rising=" + rising
                  + " straight half=" + PM.curveAt([{ t: 0, v: 0 }, { t: 1, v: 1 }], 0.5, false))
+        out.push("volume icon=" + volumeIcon.action + " mute icon=" + muteIcon.action)
         console.warn(out.join(" | "))
         Qt.quit()
     }

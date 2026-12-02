@@ -304,6 +304,8 @@ Window {
                     ParamButton { icon: "copy"; tip: "Copy" }
                     ParamButton { icon: "fullscreen"; tip: "Preview full screen"; checkable: true }
                     ParamButton { icon: "delete"; tip: "Delete preset"; danger: true }
+                    ParamButton { icon: "volume"; tip: "Mute" }
+                    ParamButton { icon: "mute"; tip: "Unmute"; checkable: true; checked: true }
                     ParamButton { text: "Disabled"; enabled: false }
                     ParamButton { text: "Disabled accent"; accent: true; enabled: false }
                 }
